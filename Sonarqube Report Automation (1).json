@@ -1,0 +1,390 @@
+{
+  "name": "Sonarqube Report Automation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "2dc19209-784b-4300-8631-a57e7daa9fbf",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1296,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "HkwAXA3p50kZadmy",
+          "mode": "list",
+          "cachedResultName": "project_pm_registry",
+          "cachedResultUrl": "/projects/0dz1kol5UOMlwgaS/datatables/HkwAXA3p50kZadmy"
+        },
+        "returnAll": true
+      },
+      "id": "41c802fc-faa3-488d-8461-bdcd1110eed4",
+      "name": "Project Registry",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        -1072,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "7c98b171-c6f0-47bc-8ff1-6d62df2af525",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -848,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "projectKey",
+              "stringValue": "={{ $json.projectKey }}"
+            },
+            {
+              "name": "pmName",
+              "stringValue": "={{ $json.pmName }}"
+            },
+            {
+              "name": "pmEmail",
+              "stringValue": "={{ $json.pmEmail }}"
+            }
+          ]
+        },
+        "include": "selected",
+        "includeFields": "=projectKey, pmName, pmEmail",
+        "options": {}
+      },
+      "id": "05037984-4e10-4e16-bbfd-9025c77bc515",
+      "name": "Set Project Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        -624,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "url": "<Your Host>:9000/api/measures/component",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "component",
+              "value": "={{ $json.projectKey }}"
+            },
+            {
+              "name": "metricKeys",
+              "value": "bugs,vulnerabilities,code_smells,coverage,duplicated_lines_density,security_hotspots"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "434f4934-cc4a-43e5-bdf9-3ded4d78a7ae",
+      "name": "SonarQube Fetch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -400,
+        -128
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "wXOBcVjfXbix5xvS",
+          "name": "sonarqube_basic_auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "projectKey",
+              "stringValue": "={{ $node[\"Set Project Context\"].json.projectKey }}"
+            },
+            {
+              "name": "bugs",
+              "stringValue": "={{ $json.component.measures.find(m => m.metric === 'bugs')?.value }}\n"
+            },
+            {
+              "name": "coverage",
+              "stringValue": "={{ $json.component.measures.find(m => m.metric === 'coverage')?.value }}"
+            },
+            {
+              "name": "code_smells",
+              "stringValue": "={{ $json.component.measures.find(m => m.metric === 'code_smells')?.value }}"
+            },
+            {
+              "name": "duplicated_lines_density",
+              "stringValue": "={{ $json.component.measures.find(m => m.metric === 'duplicated_lines_density')?.value }}"
+            },
+            {
+              "name": "vulnerabilities",
+              "stringValue": "={{ $json.component.measures.find(m => m.metric === 'vulnerabilities')?.value }}"
+            },
+            {
+              "name": "security_hotspots",
+              "stringValue": "={{ $json.component.measures.find(m => m.metric === 'security_hotspots')?.value }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4895871d-2d1f-467e-a0f8-4be5b9957d86",
+      "name": "Map Metrics",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        -176,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=<YOUR_API_KEY>",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "=application/json",
+        "body": "={{ \n  JSON.stringify({\n    contents: [\n      {\n        role: \"user\",\n        parts: [\n          {\n            text:\n              \"Project: \" + $json.component.name + \"\\n\\n\" +\n              \"Metrics:\\n\" +\n              \"Coverage: \" + $json.component.measures.find(m => m.metric === 'coverage')?.value + \"\\n\" +\n              \"Bugs: \" + $json.component.measures.find(m => m.metric === 'bugs')?.value + \"\\n\" +\n              \"Code Smells: \" + $json.component.measures.find(m => m.metric === 'code_smells')?.value + \"\\n\" +\n              \"Duplication: \" + $json.component.measures.find(m => m.metric === 'duplicated_lines_density')?.value + \"\\n\\n\" +\n              \"Return STRICT JSON ONLY:\\n\" +\n              \"{\\n\" +\n              \"  \\\"risk_level\\\": \\\"LOW | MEDIUM | HIGH\\\",\\n\" +\n              \"  \\\"risk_rationale\\\": \\\"string\\\",\\n\" +\n              \"  \\\"executive_summary\\\": [\\\"string\\\"],\\n\" +\n              \"  \\\"key_risks\\\": [\\\"string\\\"],\\n\" +\n              \"  \\\"recommendations\\\": [\\\"string\\\"]\\n\" +\n              \"}\"\n          }\n        ]\n      }\n    ]\n  }) \n}}\n",
+        "options": {}
+      },
+      "id": "2851c64c-f77e-4bd8-91a7-eefa6c73f38a",
+      "name": "Gemini Risk Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        48,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "fields": {
+          "values": [
+            {
+              "name": "to",
+              "stringValue": "={{ $node[\"Set Project Context\"].json.pmEmail }}"
+            },
+            {
+              "name": "subject",
+              "stringValue": "=SonarQube Risk Report | {{ $json.projectKey }} | {{ $json.risk_level }}"
+            },
+            {
+              "name": "html",
+              "stringValue": "=<h3>Executive Summary</h3> <ul> {{ $json.executive_summary.map(i => `<li>${i}</li>`).join(\"\") }} </ul>  <h3>Key Risks</h3> <ul> {{ $json.key_risks.map(i => `<li>${i}</li>`).join(\"\") }} </ul>  <h3>Recommendations</h3> <ul> {{ $json.recommendations.map(i => `<li>${i}</li>`).join(\"\") }} </ul>"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0fb7d965-dd1e-4714-9e2b-531094df434a",
+      "name": "Prepare Email",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        496,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.sendgrid.com/v3/mail/send",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer <YOUR_SENDGRID_API_KEY>"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "=application/json",
+        "body": "={   \"personalizations\": [{     \"to\": [{ \"email\": \"{{ $json.to }}\" }]   }],   \"from\": { \"email\": \"youremail@xyz.com\" },   \"subject\": \"{{ $json.subject }}\",   \"content\": [{     \"type\": \"text/html\",     \"value\": \"{{ $json.html }}\"   }] }",
+        "options": {}
+      },
+      "id": "e32a6d8e-9cdf-4f1f-8b0c-b16e98c86182",
+      "name": "SendGrid Mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        720,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{\n(() => {\n  const raw = $json.candidates?.[0]?.content?.parts?.[0]?.text;\n\n  if (!raw) {\n    throw new Error(\"Gemini response text missing\");\n  }\n\n  // Remove ```json and ``` if present\n  const cleaned = raw\n    .replace(/```json/g, \"\")\n    .replace(/```/g, \"\")\n    .trim();\n\n  const parsed = JSON.parse(cleaned);\n\n  return {\n    projectKey: $node[\"Set Project Context\"].json.projectKey,\n    risk_level: parsed.risk_level,\n    risk_rationale: parsed.risk_rationale,\n    executive_summary: parsed.executive_summary,\n    key_risks: parsed.key_risks,\n    recommendations: parsed.recommendations\n  };\n})()\n}}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -128
+      ],
+      "id": "87982e6c-4295-4e5b-9525-e241ed666fb3",
+      "name": "Edit Fields"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Project Registry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Project Registry": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Set Project Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Project Context": {
+      "main": [
+        [
+          {
+            "node": "SonarQube Fetch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SonarQube Fetch": {
+      "main": [
+        [
+          {
+            "node": "Map Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map Metrics": {
+      "main": [
+        [
+          {
+            "node": "Gemini Risk Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Risk Analysis": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Email": {
+      "main": [
+        [
+          {
+            "node": "SendGrid Mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SendGrid Mail": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Prepare Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "438b1462-14d3-47f0-8e29-0891a386f9db",
+  "meta": {
+    "instanceId": "25eb181a71b1b5f765e2cf88a74fdf4b208f65a92040c0700441a6d408f2c780"
+  },
+  "id": "ZibcXFlbz1u1fssiEzwBj",
+  "tags": []
+}
